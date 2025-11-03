@@ -43,6 +43,41 @@ describe("runBacktest", () => {
     expect(result.samples).toBe(samplePrices.length);
   });
 
+  it("returns MACD crossover stats", () => {
+    const result = runBacktest(samplePrices, {
+      type: "macd",
+      fastWindow: 12,
+      slowWindow: 26,
+      signalWindow: 9
+    });
+
+    expect(result.strategy.type).toBe("macd");
+    expect(result.samples).toBe(samplePrices.length);
+  });
+
+  it("returns RSI mean reversion stats", () => {
+    const result = runBacktest(samplePrices, {
+      type: "rsi",
+      rsiWindow: 14,
+      oversold: 30,
+      overbought: 70
+    });
+
+    expect(result.strategy.type).toBe("rsi");
+    expect(result.samples).toBe(samplePrices.length);
+  });
+
+  it("returns Bollinger breakout stats", () => {
+    const result = runBacktest(samplePrices, {
+      type: "bollinger",
+      window: 10,
+      stddev: 2
+    });
+
+    expect(result.strategy.type).toBe("bollinger");
+    expect(result.samples).toBe(samplePrices.length);
+  });
+
   it("throws for unsupported strategy", () => {
     expect(() =>
       runBacktest(samplePrices, { type: "unknown" })

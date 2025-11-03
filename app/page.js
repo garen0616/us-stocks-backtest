@@ -4,6 +4,55 @@ import { useMemo, useState } from "react";
 
 const defaultSymbol = "AAPL";
 
+const STRATEGY_CONFIG = {
+  sma: {
+    label: "簡單移動平均 (SMA)",
+    fields: [
+      { key: "shortWindow", label: "短天數", min: 2, step: 1, defaultValue: 10 },
+      { key: "longWindow", label: "長天數", min: 3, step: 1, defaultValue: 30 }
+    ]
+  },
+  ema: {
+    label: "指數移動平均 (EMA)",
+    fields: [
+      { key: "shortWindow", label: "短天數", min: 2, step: 1, defaultValue: 12 },
+      { key: "longWindow", label: "長天數", min: 3, step: 1, defaultValue: 26 }
+    ]
+  },
+  macd: {
+    label: "MACD 雙線交叉",
+    fields: [
+      { key: "fastWindow", label: "快線天數", min: 2, step: 1, defaultValue: 12 },
+      { key: "slowWindow", label: "慢線天數", min: 3, step: 1, defaultValue: 26 },
+      { key: "signalWindow", label: "訊號線天數", min: 2, step: 1, defaultValue: 9 }
+    ]
+  },
+  rsi: {
+    label: "RSI 均值回歸",
+    fields: [
+      { key: "rsiWindow", label: "RSI 天數", min: 2, step: 1, defaultValue: 14 },
+      { key: "oversold", label: "超賣閾值", min: 5, max: 50, step: 1, defaultValue: 30 },
+      { key: "overbought", label: "超買閾值", min: 50, max: 95, step: 1, defaultValue: 70 }
+    ]
+  },
+  bollinger: {
+    label: "布林通道突破",
+    fields: [
+      { key: "window", label: "通道天數", min: 5, step: 1, defaultValue: 20 },
+      { key: "stddev", label: "標準差倍數", min: 0.5, step: 0.1, defaultValue: 2 }
+    ]
+  },
+  buyhold: {
+    label: "買進持有 (Buy & Hold)",
+    fields: []
+  }
+};
+
+const STRATEGY_OPTIONS = Object.entries(STRATEGY_CONFIG).map(([value, config]) => ({
+  value,
+  label: config.label
+}));
+
 const formatNumber = (value, options = {}) =>
   new Intl.NumberFormat("zh-TW", {
     maximumFractionDigits: 2,
@@ -11,11 +60,15 @@ const formatNumber = (value, options = {}) =>
     ...options
   }).format(value);
 
-const STRATEGY_OPTIONS = [
-  { value: "sma", label: "簡單移動平均 (SMA)" },
-  { value: "ema", label: "指數移動平均 (EMA)" },
-  { value: "buyhold", label: "買進持有 (Buy & Hold)" }
-];
+const buildDefaultParams = () =>
+  Object.fromEntries(
+    Object.entries(STRATEGY_CONFIG).map(([key, config]) => [
+      key,
+      Object.fromEntries(
+        (config.fields ?? []).map((field) => [field.key, String(field.defaultValue ?? "")])
+      )
+    ])
+  );
 
 function getDefaultDates() {
   const today = new Date();
@@ -32,8 +85,7 @@ export default function HomePage() {
   const defaults = useMemo(getDefaultDates, []);
   const [symbol, setSymbol] = useState(defaultSymbol);
   const [strategyType, setStrategyType] = useState("sma");
-  const [shortWindow, setShortWindow] = useState(10);
-  const [longWindow, setLongWindow] = useState(30);
+  const [strategyParams, setStrategyParams] = useState(buildDefaultParams);
   const [startDate, setStartDate] = useState(defaults.start);
   const [endDate, setEndDate] = useState(defaults.end);
   const [quoteState, setQuoteState] = useState({
@@ -46,6 +98,21 @@ export default function HomePage() {
     data: null,
     error: null
   });
+
+  const currentStrategyConfig =
+    STRATEGY_CONFIG[strategyType] ?? STRATEGY_CONFIG.sma;
+  const currentParams =
+    strategyParams[strategyType] ?? strategyParams.sma ?? {};
+
+  const handleParamChange = (key, rawValue) => {
+    setStrategyParams((previous) => ({
+      ...previous,
+      [strategyType]: {
+        ...(previous[strategyType] ?? {}),
+        [key]: rawValue
+      }
+    }));
+  };
 
   const handleQuoteLookup = async (event) => {
     event.preventDefault();
@@ -86,19 +153,24 @@ export default function HomePage() {
     setBacktestState({ loading: true, data: null, error: null });
 
     try {
+      const params = currentStrategyConfig.fields.reduce((accumulator, field) => {
+        const raw = currentParams[field.key];
+        if (raw !== undefined && raw !== null && raw !== "") {
+          const parsed = Number(raw);
+          accumulator[field.key] = Number.isFinite(parsed) ? parsed : undefined;
+        }
+        return accumulator;
+      }, {});
+
       const payload = {
         symbol: nextSymbol,
         startDate,
         endDate,
         strategy: {
-          type: strategyType
+          type: strategyType,
+          ...params
         }
       };
-
-      if (strategyType === "sma" || strategyType === "ema") {
-        payload.strategy.shortWindow = Number(shortWindow);
-        payload.strategy.longWindow = Number(longWindow);
-      }
 
       const response = await fetch("/api/backtest", {
         method: "POST",
@@ -121,14 +193,12 @@ export default function HomePage() {
     }
   };
 
-  const shouldShowWindows = strategyType === "sma" || strategyType === "ema";
-
   return (
     <main className="max-w-4xl mx-auto px-6 py-12 space-y-12">
       <header className="text-center space-y-3">
         <h1 className="text-4xl font-semibold tracking-tight">美股策略回測器</h1>
         <p className="text-slate-300">
-          查詢即時報價，並以不同策略回測自訂期間的交易績效。
+          查詢即時報價，並以多種策略回測自訂期間的交易績效。
         </p>
       </header>
 
@@ -214,28 +284,22 @@ export default function HomePage() {
               </select>
             </label>
 
-            {shouldShowWindows && (
+            {currentStrategyConfig.fields.length > 0 && (
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block">
-                  <span className="text-sm text-slate-300">短天數</span>
-                  <input
-                    type="number"
-                    min={2}
-                    value={shortWindow}
-                    onChange={(event) => setShortWindow(event.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-sm text-slate-300">長天數</span>
-                  <input
-                    type="number"
-                    min={3}
-                    value={longWindow}
-                    onChange={(event) => setLongWindow(event.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </label>
+                {currentStrategyConfig.fields.map((field) => (
+                  <label className="block" key={field.key}>
+                    <span className="text-sm text-slate-300">{field.label}</span>
+                    <input
+                      type="number"
+                      value={currentParams[field.key] ?? ""}
+                      min={field.min}
+                      max={field.max}
+                      step={field.step ?? 1}
+                      onChange={(event) => handleParamChange(field.key, event.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </label>
+                ))}
               </div>
             )}
 
@@ -254,6 +318,9 @@ export default function HomePage() {
             )}
             {backtestState.data && (
               <div className="space-y-2">
+                <p className="font-semibold">
+                  策略：{currentStrategyConfig.label}
+                </p>
                 <p className="font-semibold">
                   總報酬率：
                   <span className="text-emerald-400">

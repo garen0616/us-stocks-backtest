@@ -5,7 +5,15 @@ import { runBacktest } from "@/lib/backtest";
 
 const DEFAULT_DAYS = 365;
 
-const STRATEGIES = new Set(["sma", "ema", "buyhold"]);
+const STRATEGIES = new Set(["sma", "ema", "buyhold", "macd", "rsi", "bollinger"]);
+
+const toNumberOrUndefined = (value) => {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
 
 export async function POST(request) {
   let payload;
@@ -41,21 +49,52 @@ export async function POST(request) {
       endDate: endDate ?? today.toISOString()
     });
 
-    const normalizedStrategy =
-      strategy.type === "sma" || strategy.type === "ema"
-        ? {
-            type: strategy.type,
-            shortWindow: Number(strategy.shortWindow),
-            longWindow: Number(strategy.longWindow)
-          }
-        : { type: "buyhold" };
+    let normalizedStrategy;
+    switch (strategy.type) {
+      case "sma":
+      case "ema":
+        normalizedStrategy = {
+          type: strategy.type,
+          shortWindow: toNumberOrUndefined(strategy.shortWindow),
+          longWindow: toNumberOrUndefined(strategy.longWindow)
+        };
+        break;
+      case "macd":
+        normalizedStrategy = {
+          type: "macd",
+          fastWindow: toNumberOrUndefined(strategy.fastWindow),
+          slowWindow: toNumberOrUndefined(strategy.slowWindow),
+          signalWindow: toNumberOrUndefined(strategy.signalWindow)
+        };
+        break;
+      case "rsi":
+        normalizedStrategy = {
+          type: "rsi",
+          rsiWindow: toNumberOrUndefined(strategy.rsiWindow),
+          oversold: toNumberOrUndefined(strategy.oversold),
+          overbought: toNumberOrUndefined(strategy.overbought)
+        };
+        break;
+      case "bollinger":
+        normalizedStrategy = {
+          type: "bollinger",
+          window: toNumberOrUndefined(strategy.window),
+          stddev: toNumberOrUndefined(strategy.stddev)
+        };
+        break;
+      case "buyhold":
+        normalizedStrategy = { type: "buyhold" };
+        break;
+      default:
+        normalizedStrategy = { type: "buyhold" };
+    }
 
     const result = runBacktest(history, normalizedStrategy);
 
     return NextResponse.json(result);
   } catch (error) {
     return NextResponse.json(
-      { error: error.message ?? "Backtest failed." },
+      { error: error.message ?? "回測失敗。" },
       { status: 400 }
     );
   }
